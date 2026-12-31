@@ -1,5 +1,5 @@
 from src.utils.md_direct_refs import (
-    remove_yaml_front_matter,
+    CITATION_PATTERN,
     get_citations,
     get_keys,
     get_segregated_keys,
@@ -10,12 +10,7 @@ from src.utils.md_direct_refs import (
     extract_family_names,
     sort_bibkeys,
 )
-import re
 from pathlib import Path
-
-CITATION_PATTERN = re.compile(
-    r'(?<!\w)\[?([-]?)@{?([a-zA-Z0-9_.:$/%&+?<>~#-]+)}?(?:,?\s*(pp?\.\s[^\];]+|sec\.\s[^\];]+|chap\.\s[^\];]+)?)?(?:,\s*([^\];]+))?\]?'
-)
 
 ALL_BIBKEYS = (
     "huemer_m:2013c",
@@ -31,22 +26,28 @@ ALL_BIBKEYS = (
 )
 
 
-def test_remove_yaml_front_matter_strips_yaml() -> None:
-    content = "---\ntitle: Test\nauthor: Someone\n---\n\nBody text here."
-    result = remove_yaml_front_matter(content)
-    assert result == "Body text here."
+def test_front_matter_citations_are_found() -> None:
+    md = """---
+author:
+- name: Someone
+  email: some.one@uni-example.de
+thanks: Adapted from a dissertation [-@smith_j:2020].
+nocite: |
+  @huemer_m:2013c,@dreier_j:1990, @harman_gh:1996
+---
+
+Body text here.
+"""
+    direct_refs, not_in_bibfile, non_keys = get_segregated_keys(ALL_BIBKEYS, md)
+    assert direct_refs == {"smith_j:2020", "huemer_m:2013c", "dreier_j:1990", "harman_gh:1996"}
+    assert not_in_bibfile == set()
+    assert non_keys == set()
 
 
-def test_remove_yaml_front_matter_no_yaml() -> None:
-    content = "Body text with no front matter."
-    result = remove_yaml_front_matter(content)
-    assert result == content
-
-
-def test_remove_yaml_front_matter_dots_delimiter() -> None:
-    content = "---\ntitle: Test\n...\n\nBody text here."
-    result = remove_yaml_front_matter(content)
-    assert result == "Body text here."
+def test_cross_reference_before_colon_is_not_a_bibkey() -> None:
+    direct_refs, not_in_bibfile, non_keys = get_segregated_keys(ALL_BIBKEYS, "The requirements are @distobt and @notfur:")
+    assert not_in_bibfile == set()
+    assert non_keys == {"distobt", "notfur"}
 
 
 def test_citations_in_paragraph() -> None:
