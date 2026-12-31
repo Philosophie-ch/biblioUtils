@@ -1,8 +1,11 @@
 """
 DOI Update Script
 
-This script updates existing DOIs with new URLs or metadata using Crossref's 
+This script updates existing DOIs with new URLs or metadata using Crossref's
 resource-only deposit or full metadata update methods.
+
+WARNING: for articles it deletes data at Crossref (see DATA_LOSS_WARNING below).
+The safe way is in the README of this folder, section "Correcting an existing DOI".
 
 Key Features:
 - Resource-only deposits for secondary URLs and metadata
@@ -69,6 +72,24 @@ from src.crossref_doi_api.batch_doi_registration import deposit_xml_content
 
 JSONValue = Union[str, int, float, bool, None, Dict[str, Any], List[Any]]
 JSONObject = Dict[str, JSONValue]
+
+DATA_LOSS_WARNING = """
+⚠️  WARNING: this script DELETES data from the Crossref records of articles.
+   A submission replaces the whole record, and this script does not send everything:
+   - always lost: all authors except the first, the licence, the references
+   - also lost without --use-csv-metadata: volume, issue, pages
+   Journal issues are not affected.
+   Safe way: README of src/crossref_doi_api, section "Correcting an existing DOI".
+"""
+
+
+def confirm_data_loss() -> bool:
+    """Show the warning and ask whether to continue. Anything but y or yes means no."""
+    print(DATA_LOSS_WARNING)
+    try:
+        return input("Continue anyway? [y/N]: ").strip().lower() in ('y', 'yes')
+    except EOFError:
+        return False
 
 
 class DOIUpdater:
@@ -1486,6 +1507,12 @@ def main() -> int:
     )
 
     args = parser.parse_args()
+
+    if args.dry_run:
+        print(DATA_LOSS_WARNING)
+    elif not confirm_data_loss():
+        print("Update cancelled.")
+        return 0
 
     # Get credentials
     username = os.getenv("CROSSREF_USERNAME")

@@ -2,35 +2,35 @@
 
 This document describes the CSV format for updating existing DOIs using `update_dois.py`.
 
+**Don't use this script for articles: it deletes data from their records.** See "Correcting an existing DOI" in the README of this folder.
+
 ## CSV Columns
 
 | Column | Required | Description |
 |--------|----------|-------------|
 | `doi` | Yes | The existing DOI to update (e.g., "10.48106/dial.v8.i32.06") |
-| `link` | Yes | The new URL where the DOI should point |
-| `update_type` | No | Either "resource_only" or "full" (defaults to "resource_only") |
+| `link` | For full updates | The new URL where the DOI should point |
+| `secondary_urls` | For resource-only updates | JSON array of additional URLs |
+| `update_type` | No | Either "resource-only" or "full". If empty: "full" when the row has a `link`, "resource-only" when it only has `secondary_urls` |
 
 ## Update Types
 
-### Resource-Only Updates (default)
-- **When to use**: When you only want to change where a DOI points to
-- **What it does**: Updates the resource URL without changing any bibliographic metadata
-- **Crossref requirement**: The new URL must be under the same domain as originally registered
-- **CSV format**: Set `update_type` to "resource_only" or leave blank
-
 ### Full Updates
-- **When to use**: When changing the primary URL or updating to a completely different domain
-- **What it does**: Re-deposits the full metadata with the new resource URL
-- **Note**: Requires the original publication metadata to be available
-- **CSV format**: Set `update_type` to "full"
+- **When to use**: To change where a DOI points to, even on the same domain
+- **What it does**: Replaces the whole record at Crossref
+- **CSV format**: Give a `link`
+
+### Resource-Only Updates
+- **When to use**: To add secondary URLs
+- **What it does**: Sends only the secondary URLs. It cannot change the address the DOI points to
+- **CSV format**: Give `secondary_urls` and no `link`
 
 ## Example CSV Files
 
-### Resource-Only Updates (most common)
+### Resource-Only Updates
 ```csv
-doi,link,update_type
-10.48106/dial.v8.i32.06,https://www.philosophie.ch/kroener-1954c-updated,resource_only
-10.48106/dial.v8.i32.07,https://www.philosophie.ch/another-article-updated,
+doi,secondary_urls,update_type
+10.48106/dial.v8.i32.06,"[{""url"": ""https://mirror.example.com/kroener-1954c"", ""type"": ""mirror""}]",resource-only
 ```
 
 ### Full Updates
@@ -41,10 +41,8 @@ doi,link,update_type
 
 ## Important Notes
 
-1. **Domain restrictions**: Resource-only updates typically require the new URL to be under the same domain as originally registered
-2. **Timing**: Updates may take time to propagate through Crossref's system
-3. **Validation**: Always test with `--dry-run` first to validate your XML before submitting
-4. **Metadata**: Full updates require the original metadata to be reconstructed or available
+1. **Timing**: Updates may take time to propagate through Crossref's system
+2. **Validation**: Always test with `--dry-run` first to validate your XML before submitting
 
 ## Usage Example
 
@@ -52,9 +50,9 @@ doi,link,update_type
 # Test with dry run first
 python update_dois.py updates.csv --dry-run
 
-# Apply updates
+# Sandbox (default)
 python update_dois.py updates.csv
 
-# Use sandbox for testing
-python update_dois.py updates.csv --sandbox
+# Real DOIs
+python update_dois.py updates.csv --production
 ```

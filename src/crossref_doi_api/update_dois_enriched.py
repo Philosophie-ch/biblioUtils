@@ -32,7 +32,7 @@ from dotenv import load_dotenv
 import argparse
 
 # Import the original update functionality
-from src.crossref_doi_api.update_dois import DOIUpdater
+from src.crossref_doi_api.update_dois import DATA_LOSS_WARNING, DOIUpdater, confirm_data_loss
 from src.crossref_doi_api.bibliography_enrichment import BibliographyEnricher, BIBKEY_COLUMN_NAME
 from src.crossref_doi_api.metadata_json_parser import MetadataJSONParser, MetadataParsingError
 
@@ -555,6 +555,12 @@ Environment variables required:
     )
 
     args = parser.parse_args()
+
+    if args.dry_run:
+        print(DATA_LOSS_WARNING)
+    elif not confirm_data_loss():
+        print("Update cancelled.")
+        sys.exit(0)
 
     # Load credentials
     load_dotenv()

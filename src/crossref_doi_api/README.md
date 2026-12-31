@@ -50,19 +50,27 @@ python batch_doi_registration.py your_data.csv
 python batch_doi_registration.py your_data.csv --production
 ```
 
+## Correcting an existing DOI
+
+**A submission replaces the whole Crossref record.** Whatever it leaves out is deleted, even if you only want to change the address.
+
+**Articles:** use `batch_doi_registration.py` with `--no-conflict-check`, and a CSV with the complete record: all authors, volume, issue, pages, licence and references (see `CSV_FORMAT.md`). For Dialectica 2020-2024, the script `crossref_csv.py` in the `dltc-copyediting` repository writes this CSV: it takes the authors and pages from Alexandria, and keeps the licence and references of the current record. To change an address, edit the `link` column of that CSV.
+
+**Don't use `update_dois.py` or `update_dois_enriched.py` for articles.** They always delete all authors except the first, the licence and the references. `update_dois.py` also deletes the volume, issue and pages unless you use `--use-csv-metadata`. In 2026, several Dialectica records had lost co-authors, volume or issue and had to be repaired. Both scripts now show a warning and ask before they send anything.
+
+**Journal issues:** `update_dois_enriched.py` is fine, because issues have no authors or pages.
+
+Afterwards, check the record with `check_doi.py`. The public Crossref database can take hours to show a change.
+
 ## Main Scripts
 
-### `update_dois_enriched.py` - Enhanced DOI Update Tool (Recommended)
+### `update_dois_enriched.py` - DOI Update Tool (journal issues only)
 
-**NEW:** Register and update DOIs with metadata JSON or bibliography enrichment.
+For articles, see "Correcting an existing DOI" above.
 
 **Metadata JSON mode (default):**
 ```bash
-# For journal issues
 python update_dois_enriched.py journal_issues.csv --dry-run --sandbox
-
-# For articles
-python update_dois_enriched.py articles.csv --dry-run --sandbox
 ```
 
 **Bibliography enrichment mode:**

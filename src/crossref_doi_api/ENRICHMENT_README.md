@@ -161,6 +161,8 @@ python batch_doi_registration_enriched.py full.csv --no-enrichment
 
 Enhanced DOI updates with automatic metadata enrichment.
 
+**Only for journal issues: it deletes data from the records of articles.** See "Correcting an existing DOI" in the README of this folder.
+
 **Metadata JSON CSV format (default):**
 ```csv
 doi,metadata_json,link
