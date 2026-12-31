@@ -34,6 +34,10 @@ These columns are optional but provide additional metadata:
 | `abstract` | Article abstract/summary | `An exploration of...` | _(none)_ |
 | `keywords` | Comma-separated keywords | `philosophy, ethics, logic` | _(none)_ |
 | `additional_authors` | JSON array of co-authors | See below | _(none)_ |
+| `license_url` | URL of the licence | `https://creativecommons.org/licenses/by/4.0` | _(none)_ |
+| `citations` | JSON array of the works cited | `[{"key": "1", "text": "Lewis, David. 1973. ..."}]` | _(none)_ |
+
+**Important**: a submission replaces the whole Crossref record. If the record has a licence or a reference list, leaving out these two columns deletes them.
 
 ## Additional Authors Format
 
