@@ -29,6 +29,10 @@ Optional Headers:
 - abstract: Article abstract/summary
 - keywords: Comma-separated keywords
 - additional_authors: JSON array of additional authors with given_name and surname
+- license_url: URL of the licence (e.g. "https://creativecommons.org/licenses/by/4.0")
+- citations: JSON array of the works cited, each with key and text
+
+A submission replaces the whole Crossref record: leaving out license_url or citations deletes them there.
 
 Example CSV:
 ===========
@@ -79,6 +83,8 @@ class CSVToXMLConverter:
             'abstract',
             'keywords',
             'additional_authors',
+            'license_url',
+            'citations',
         }
 
     def validate_csv_row(self, row: Dict[str, str], row_num: int) -> List[str]:
@@ -159,6 +165,46 @@ class CSVToXMLConverter:
         except (json.JSONDecodeError, KeyError, TypeError):
             return []
 
+    def _timestamp(self) -> str:
+        """
+        Return the time as 19 digits, like update_dois.py.
+
+        Crossref ignores a submission whose timestamp is not a larger number than the previous one of that DOI,
+        so a shorter timestamp always loses against a longer one, however old.
+        """
+        now = datetime.now()
+        return now.strftime('%Y%m%d%H%M%S') + f"{now.microsecond // 10:05d}"
+
+    def _license_lines(self, data: Dict[str, str]) -> List[str]:
+        """Generate the licence element (empty list if there is none). It goes between pages and doi_data."""
+        if 'license_url' not in data:
+            return []
+        return [
+            '        <ai:program xmlns:ai="http://www.crossref.org/AccessIndicators.xsd" name="AccessIndicators">',
+            f'          <ai:license_ref>{self._escape_xml(data["license_url"])}</ai:license_ref>',
+            '        </ai:program>',
+        ]
+
+    def _citation_lines(self, data: Dict[str, str]) -> List[str]:
+        """
+        Generate the list of works cited (empty list if there is none). It goes after doi_data.
+
+        Raises an error if the JSON is wrong, because submitting without the list would delete it at Crossref.
+        """
+        if 'citations' not in data:
+            return []
+        lines = ['        <citation_list>']
+        for citation in json.loads(data['citations']):
+            lines.extend(
+                [
+                    f'          <citation key="{self._escape_xml(citation["key"])}">',
+                    f'            <unstructured_citation>{self._escape_xml(citation["text"])}</unstructured_citation>',
+                    '          </citation>',
+                ]
+            )
+        lines.append('        </citation_list>')
+        return lines
+
     def generate_xml(self, row_data: Dict[str, str], batch_id: str) -> str:
         """
         Generate Crossref XML for a single publication.
@@ -182,9 +228,7 @@ class CSVToXMLConverter:
             doi = data.get('doi', '?')
             raise ValueError(f"DOI {doi}: missing required fields: {', '.join(missing)}")
 
-        # Generate timestamp
-        now = datetime.now()
-        timestamp = now.strftime('%Y%m%d%H%M%S') + f"{now.microsecond // 1000:03d}"
+        timestamp = self._timestamp()
 
         # Parse additional authors
         additional_authors = []
@@ -307,6 +351,8 @@ class CSVToXMLConverter:
                 xml_lines.append(f'          <last_page>{data["last_page"]}</last_page>')
             xml_lines.append('        </pages>')
 
+        xml_lines.extend(self._license_lines(data))
+
         # Add DOI data
         xml_lines.extend(
             [
@@ -314,6 +360,7 @@ class CSVToXMLConverter:
                 f'          <doi>{data["doi"]}</doi>',
                 f'          <resource>{data["link"]}</resource>',
                 '        </doi_data>',
+                *self._citation_lines(data),
                 '      </journal_article>',
                 '',
                 '    </journal>',
@@ -426,12 +473,15 @@ class CSVToXMLConverter:
                 lines.append(f'          <last_page>{data["last_page"]}</last_page>')
             lines.append('        </pages>')
 
+        lines.extend(self._license_lines(data))
+
         lines.extend(
             [
                 '        <doi_data>',
                 f'          <doi>{data["doi"]}</doi>',
                 f'          <resource>{data["link"]}</resource>',
                 '        </doi_data>',
+                *self._citation_lines(data),
                 '      </journal_article>',
             ]
         )
@@ -454,8 +504,7 @@ class CSVToXMLConverter:
             raise FileNotFoundError(f"CSV file not found: {csv_file}")
 
         batch_id = f"philosophie-batch-{datetime.now().strftime('%Y%m%d-%H%M%S')}"
-        now = datetime.now()
-        timestamp = now.strftime('%Y%m%d%H%M%S') + f"{now.microsecond // 1000:03d}"
+        timestamp = self._timestamp()
 
         with open(csv_path, 'r', encoding='utf-8') as f:
             reader = csv.DictReader(f)
