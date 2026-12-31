@@ -47,16 +47,8 @@ def read_file(file_path: Path) -> str:
     return content
 
 
-def remove_yaml_front_matter(content: str) -> str:
-    if content.startswith('---'):
-        # Split YAML front matter from the rest of the content
-        yaml_delimiter = content.find('\n---', 3)  # Look for the closing '---'
-        if yaml_delimiter != -1:
-            return content[yaml_delimiter + 4 :].lstrip()  # Strip YAML block
-        elif yaml_delimiter := content.find('\n...', 3):
-            if yaml_delimiter != -1:
-                return content[yaml_delimiter + 4 :].lstrip()
-    return content
+# Matches [-]@{bibkey}. The character before must not belong to a word, so that email addresses are skipped.
+CITATION_PATTERN = re.compile(r'(?<![\w.])(-?)@{?([a-zA-Z0-9_.:$/%&+?<>~#-]+)')
 
 
 def get_citations(text_bits: tuple[str], citation_pattern: re.Pattern[str]) -> set[str]:
@@ -116,7 +108,7 @@ def key_cleaner(k: str) -> str:
         key = key[: key.find("--")]
 
     # Remove trailing punctuation, if any
-    while key and key[-1] in ".?!,;:":
+    while key and key[-1] in ".?!,;:/":
         key = key[:-1]
 
     # Remove leading colons or hyphens, if any
@@ -127,13 +119,12 @@ def key_cleaner(k: str) -> str:
 
 def get_keys(citations: set[str]) -> tuple[set[str], set[str]]:
 
-    non_keys = {n for n in citations if is_non_key(n)}
+    # Clean first: "@notfur:" is a cross-reference followed by a colon, not a bibkey
+    cleaned = {key_cleaner(c) for c in citations} - {""}
 
-    apparent_keys = citations - non_keys
+    non_keys = {n for n in cleaned if is_non_key(n)}
 
-    cleaned_apparent_keys = {key_cleaner(k) for k in apparent_keys}
-
-    return non_keys, cleaned_apparent_keys
+    return non_keys, cleaned - non_keys
 
 
 def biblio_keys(keys: set[str], all_bibkeys: tuple[str, ...]) -> tuple[set[str], set[str]]:
@@ -157,14 +148,8 @@ def get_segregated_keys(
     md_content: str,
 ) -> TSegregatedKeys:
 
-    md_content_pruned = remove_yaml_front_matter(md_content)
-
-    citation_pattern = re.compile(
-        # Matches this structure: [-]@{bibkey}[pp. 1-2, sec. 3, chap. 4]
-        r'(?<!\w)\[?([-]?)@{?([a-zA-Z0-9_.:$/%&+?<>~#-]+)}?(?:,?\s*(pp?\.\s[^\];]+|sec\.\s[^\];]+|chap\.\s[^\];]+)?)?(?:,\s*([^\];]+))?\]?'
-    )
-
-    citations = get_citations((md_content_pruned,), citation_pattern)
+    # The front matter counts too: works in "nocite", "thanks" or "abstract" are printed in the references
+    citations = get_citations((md_content,), CITATION_PATTERN)
     non_keys, apparent_keys = get_keys(citations)
     direct_refs, non_biblio_bibkeys = biblio_keys(apparent_keys, all_bibkeys)
 
@@ -252,12 +237,37 @@ def gen_dltc_filename(path: Path) -> str:
         return stripped
 
 
-@try_except_wrapper(lgr)
-def main(bibliography_file: str, root_dir: str, output_file: str, sort: bool = False) -> None:
+def short_name(stem: str) -> str:
+    """Drop the initials of each author: "oconaill_d-pearson-2023" becomes "oconaill-pearson-2023"."""
+    return re.sub(r"_[a-z]+", "", stem)
 
-    root_path = Path(root_dir)
-    if not root_path.exists():
-        raise FileNotFoundError("The root directory does not exist.")
+
+def select_articles(markdown_files: list[Path], articles: list[str]) -> list[Path]:
+    """Keep only the given articles, in the given order. Names work with or without the initials of the authors."""
+    selected: list[Path] = []
+    for name in articles:
+        matches = [f for f in markdown_files if f.stem == name] or [
+            f for f in markdown_files if short_name(f.stem) == name
+        ]
+        if len(matches) != 1:
+            raise ValueError(f"Expected one markdown file for \x27{name}\x27, found {[f.stem for f in matches]}.")
+        selected.append(matches[0])
+    return selected
+
+
+@try_except_wrapper(lgr)
+def main(
+    bibliography_file: str,
+    root_dirs: list[str],
+    output_file: str,
+    sort: bool = False,
+    articles: list[str] | None = None,
+) -> None:
+
+    root_paths = [Path(d) for d in root_dirs]
+    for root_path in root_paths:
+        if not root_path.exists():
+            raise FileNotFoundError(f"The root directory '{root_path}' does not exist.")
 
     output_path = validate_output_path(output_file)
 
@@ -265,8 +275,8 @@ def main(bibliography_file: str, root_dir: str, output_file: str, sort: bool = F
     all_bibkeys, author_map = load_biblio_data(bibliography_file)
     lgr.info(f"Loaded {len(all_bibkeys)} bibkeys.")
 
-    lgr.info(f"Looking for markdown files in '{root_dir}'...")
-    all_markdown_files = list(root_path.rglob("*.md"))
+    lgr.info(f"Looking for markdown files in {root_dirs}...")
+    all_markdown_files = [f for root_path in root_paths for f in sorted(root_path.rglob("*.md"))]
     lgr.info(f"Found {len(all_markdown_files)} markdown files.")
     # lgr.info(
     # f"Printing up to the first 10 markdown files: {tuple(zip(
@@ -283,6 +293,9 @@ def main(bibliography_file: str, root_dir: str, output_file: str, sort: bool = F
 
     if len(set(markdown_files)) != len(markdown_files):
         raise ValueError("Duplicate markdown files found.")
+
+    if articles:
+        markdown_files = select_articles(markdown_files, articles)
 
     lgr.info(f"Processing {len(markdown_files)} markdown files...")
     result_dict: TResultDict = {f"{f.stem}": get_segregated_keys(all_bibkeys, read_file(f)) for f in markdown_files}
@@ -310,9 +323,9 @@ def cli() -> None:
 
     parser.add_argument(
         "-r",
-        "--root-dir",
-        type=str,
-        help="The root directory where the markdown files are located.",
+        "--root-dirs",
+        nargs="+",
+        help="One or more directories where the markdown files are located. Rows come out in this order.",
         required=True,
     )
 
@@ -331,9 +344,16 @@ def cli() -> None:
         help="Sort bibkeys by author family name, then year, then bibkey.",
     )
 
+    parser.add_argument(
+        "-a",
+        "--articles",
+        nargs="+",
+        help="Only process these articles, e.g. \x27simon-2023 stanton_kh-2024\x27. Default: all.",
+    )
+
     args = parser.parse_args()
 
-    result = main(args.bibliography_file, args.root_dir, args.output_file, args.sort)
+    result = main(args.bibliography_file, args.root_dirs, args.output_file, args.sort, args.articles)
 
     if isinstance(result, Err):
         lgr.error("An error occured. Please check the logs for more information.")
